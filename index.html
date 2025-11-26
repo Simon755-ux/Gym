@@ -1,0 +1,471 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Gym Tracker</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+    }
+  </style>
+</head>
+<body class="bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 min-h-screen">
+  <div id="app"></div>
+
+  <script>
+    const EXERCISES_DB = {
+      chest: [
+        { name: 'Bänkpress', desc: 'Ligg på en bänk och pressa vikter uppåt från bröstet' },
+        { name: 'Incline Bänkpress', desc: 'Bänkpress på lutande bänk för övre bröstet' },
+        { name: 'Dips', desc: 'Armhävningar mellan parallella stänger' },
+        { name: 'Flyes', desc: 'Liggande bröststräckning med hantlar' },
+        { name: 'Push-ups', desc: 'Armhävningar på golvet' }
+      ],
+      back: [
+        { name: 'Deadlift', desc: 'Lyft vikter från golvet till stående position' },
+        { name: 'Pull-ups', desc: 'Häng i en stång och dra upp kroppen' },
+        { name: 'Barbell Rows', desc: 'Böjd över rodd med skivstång' },
+        { name: 'Lat Pulldown', desc: 'Dra ner vikter från över huvudet' },
+        { name: 'T-Bar Row', desc: 'Rodd med T-bar maskin' }
+      ],
+      legs: [
+        { name: 'Squat', desc: 'Knäböj med vikter på axlarna' },
+        { name: 'Leg Press', desc: 'Pressa vikter med benen i maskin' },
+        { name: 'Lunges', desc: 'Utfallssteg framåt' },
+        { name: 'Leg Curl', desc: 'Böj benen i maskin för bakre lår' },
+        { name: 'Calf Raises', desc: 'Tåhävningar för vader' }
+      ],
+      shoulders: [
+        { name: 'Military Press', desc: 'Axelpress stående eller sittande' },
+        { name: 'Lateral Raises', desc: 'Lyft hantlar ut åt sidorna' },
+        { name: 'Front Raises', desc: 'Lyft hantlar framför kroppen' },
+        { name: 'Face Pulls', desc: 'Dra rep mot ansiktet' },
+        { name: 'Shrugs', desc: 'Axelryckning för trapezius' }
+      ],
+      arms: [
+        { name: 'Bicep Curls', desc: 'Böj armarna med hantlar' },
+        { name: 'Hammer Curls', desc: 'Biceps curl med neutral grepp' },
+        { name: 'Tricep Extensions', desc: 'Sträck armarna över huvudet' },
+        { name: 'Tricep Pushdowns', desc: 'Pressa ner rep eller stång' },
+        { name: 'Close-Grip Bench', desc: 'Bänkpress med smalt grepp' }
+      ],
+      core: [
+        { name: 'Plankan', desc: 'Håll kroppen rak på underarmarna' },
+        { name: 'Crunches', desc: 'Magövning liggande' },
+        { name: 'Russian Twists', desc: 'Rotera överkroppen med vikt' },
+        { name: 'Leg Raises', desc: 'Lyft benen liggande' },
+        { name: 'Ab Wheel', desc: 'Rulla ut med träningshjul' }
+      ]
+    };
+
+    let state = {
+      currentUser: null,
+      authMode: 'login',
+      username: '',
+      password: '',
+      activeTab: 'schema',
+      programs: [],
+      selectedProgram: null,
+      showProgramModal: false,
+      programName: '',
+      programDays: 7,
+      searchQuery: '',
+      selectedMuscleGroup: 'all',
+      editingDay: null,
+      error: ''
+    };
+
+    function setState(updates) {
+      state = { ...state, ...updates };
+      render();
+    }
+
+    async function loadUserData() {
+      if (!state.currentUser) return;
+      const data = localStorage.getItem(`user_${state.currentUser}_programs`);
+      if (data) {
+        setState({ programs: JSON.parse(data) });
+      }
+    }
+
+    function saveUserData(data) {
+      if (!state.currentUser) return;
+      localStorage.setItem(`user_${state.currentUser}_programs`, JSON.stringify(data));
+    }
+
+    async function handleAuth() {
+      if (!state.username || !state.password) {
+        setState({ error: 'Fyll i användarnamn och lösenord' });
+        return;
+      }
+
+      if (state.authMode === 'login') {
+        const userData = localStorage.getItem(`user_${state.username}`);
+        if (userData && JSON.parse(userData).password === state.password) {
+          setState({ currentUser: state.username, error: '' });
+          loadUserData();
+        } else {
+          setState({ error: 'Fel användarnamn eller lösenord' });
+        }
+      } else {
+        const exists = localStorage.getItem(`user_${state.username}`);
+        if (exists) {
+          setState({ error: 'Användarnamnet är redan taget' });
+        } else {
+          localStorage.setItem(`user_${state.username}`, JSON.stringify({ password: state.password }));
+          setState({ currentUser: state.username, error: '' });
+        }
+      }
+    }
+
+    function handleLogout() {
+      setState({
+        currentUser: null,
+        username: '',
+        password: '',
+        programs: [],
+        selectedProgram: null
+      });
+    }
+
+    function createProgram() {
+      if (!state.programName || state.programDays < 1 || state.programDays > 90) {
+        setState({ error: 'Ogiltigt programnamn eller antal dagar (1-90)' });
+        return;
+      }
+
+      const newProgram = {
+        id: Date.now(),
+        name: state.programName,
+        days: Array.from({ length: state.programDays }, (_, i) => ({
+          id: i + 1,
+          name: `Dag ${i + 1}`,
+          exercises: [],
+          isRestDay: false
+        }))
+      };
+
+      const updatedPrograms = [...state.programs, newProgram];
+      setState({ programs: updatedPrograms, showProgramModal: false, programName: '', programDays: 7 });
+      saveUserData(updatedPrograms);
+    }
+
+    function deleteProgram(programId) {
+      const updatedPrograms = state.programs.filter(p => p.id !== programId);
+      setState({ 
+        programs: updatedPrograms,
+        selectedProgram: state.selectedProgram?.id === programId ? null : state.selectedProgram
+      });
+      saveUserData(updatedPrograms);
+    }
+
+    function updateDay(dayId, updates) {
+      const updatedPrograms = state.programs.map(p => {
+        if (p.id === state.selectedProgram.id) {
+          return {
+            ...p,
+            days: p.days.map(d => d.id === dayId ? { ...d, ...updates } : d)
+          };
+        }
+        return p;
+      });
+      setState({ 
+        programs: updatedPrograms,
+        selectedProgram: updatedPrograms.find(p => p.id === state.selectedProgram.id)
+      });
+      saveUserData(updatedPrograms);
+    }
+
+    function addExerciseToDay(dayId, exercise) {
+      const day = state.selectedProgram.days.find(d => d.id === dayId);
+      const newExercise = {
+        id: Date.now(),
+        name: exercise.name,
+        sets: 3,
+        reps: 10,
+        weight: 0
+      };
+      updateDay(dayId, { exercises: [...day.exercises, newExercise] });
+    }
+
+    function updateExercise(dayId, exerciseId, field, value) {
+      const day = state.selectedProgram.days.find(d => d.id === dayId);
+      const updatedExercises = day.exercises.map(e =>
+        e.id === exerciseId ? { ...e, [field]: value } : e
+      );
+      updateDay(dayId, { exercises: updatedExercises });
+    }
+
+    function deleteExercise(dayId, exerciseId) {
+      const day = state.selectedProgram.days.find(d => d.id === dayId);
+      updateDay(dayId, { exercises: day.exercises.filter(e => e.id !== exerciseId) });
+    }
+
+    function filteredExercises() {
+      let exercises = state.selectedMuscleGroup === 'all'
+        ? Object.values(EXERCISES_DB).flat()
+        : EXERCISES_DB[state.selectedMuscleGroup] || [];
+
+      if (state.searchQuery) {
+        exercises = exercises.filter(e =>
+          e.name.toLowerCase().includes(state.searchQuery.toLowerCase())
+        );
+      }
+      return exercises;
+    }
+
+    function icon(name) {
+      const icons = {
+        dumbbell: '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6.5 6.5 11 11"/><path d="m21 21-1-1"/><path d="m3 3 1 1"/><path d="m18 22 4-4"/><path d="m2 6 4-4"/><path d="m3 10 7-7"/><path d="m14 21 7-7"/></svg>',
+        logout: '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" x2="9" y1="12" y2="12"/></svg>',
+        calendar: '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="4" rx="2" ry="2"/><line x1="16" x2="16" y1="2" y2="6"/><line x1="8" x2="8" y1="2" y2="6"/><line x1="3" x2="21" y1="10" y2="10"/></svg>',
+        book: '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>',
+        plus: '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v14"/></svg>',
+        trash: '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>',
+        edit: '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/><path d="m15 5 4 4"/></svg>',
+        search: '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>'
+      };
+      return icons[name] || '';
+    }
+
+    function render() {
+      const app = document.getElementById('app');
+      
+      if (!state.currentUser) {
+        app.innerHTML = `
+          <div class="min-h-screen flex items-center justify-center p-4">
+            <div class="bg-slate-800 p-8 rounded-2xl shadow-2xl w-full max-w-md border border-slate-700">
+              <div class="flex items-center justify-center mb-8">
+                <div class="w-12 h-12 text-orange-500">${icon('dumbbell')}</div>
+              </div>
+              <h1 class="text-3xl font-bold text-center mb-8 text-white">Gym Tracker</h1>
+              
+              <div class="flex gap-2 mb-6">
+                <button onclick="setState({ authMode: 'login' })" class="flex-1 py-2 rounded-lg font-semibold transition ${state.authMode === 'login' ? 'bg-orange-500 text-white' : 'bg-slate-700 text-slate-300'}">
+                  Logga in
+                </button>
+                <button onclick="setState({ authMode: 'register' })" class="flex-1 py-2 rounded-lg font-semibold transition ${state.authMode === 'register' ? 'bg-orange-500 text-white' : 'bg-slate-700 text-slate-300'}">
+                  Registrera
+                </button>
+              </div>
+
+              <input type="text" placeholder="Användarnamn" value="${state.username}" oninput="setState({ username: this.value })" class="w-full p-3 mb-4 bg-slate-700 border border-slate-600 rounded-lg text-white placeholder-slate-400">
+              <input type="password" placeholder="Lösenord" value="${state.password}" oninput="setState({ password: this.value })" onkeypress="if(event.key==='Enter') handleAuth()" class="w-full p-3 mb-4 bg-slate-700 border border-slate-600 rounded-lg text-white placeholder-slate-400">
+
+              ${state.error ? `<p class="text-red-400 text-sm mb-4">${state.error}</p>` : ''}
+
+              <button onclick="handleAuth()" class="w-full bg-orange-500 text-white py-3 rounded-lg font-semibold hover:bg-orange-600 transition">
+                ${state.authMode === 'login' ? 'Logga in' : 'Skapa konto'}
+              </button>
+            </div>
+          </div>
+        `;
+        return;
+      }
+
+      app.innerHTML = `
+        <div class="max-w-7xl mx-auto p-4">
+          <div class="bg-slate-800 rounded-2xl shadow-2xl border border-slate-700 overflow-hidden">
+            <div class="bg-gradient-to-r from-orange-600 to-red-600 p-6">
+              <div class="flex items-center justify-between">
+                <div class="flex items-center gap-3">
+                  <div class="w-8 h-8 text-white">${icon('dumbbell')}</div>
+                  <h1 class="text-2xl font-bold text-white">Gym Tracker</h1>
+                </div>
+                <div class="flex items-center gap-4">
+                  <span class="text-white font-semibold">${state.currentUser}</span>
+                  <button onclick="handleLogout()" class="bg-slate-800 text-white px-4 py-2 rounded-lg hover:bg-slate-700 transition flex items-center gap-2">
+                    <div class="w-4 h-4">${icon('logout')}</div>
+                    Logga ut
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div class="flex bg-slate-700 border-b border-slate-600">
+              <button onclick="setState({ activeTab: 'schema' })" class="flex-1 py-4 font-semibold transition flex items-center justify-center gap-2 ${state.activeTab === 'schema' ? 'bg-slate-800 text-orange-500 border-b-2 border-orange-500' : 'text-slate-300 hover:bg-slate-750'}">
+                <div class="w-5 h-5">${icon('calendar')}</div>
+                Träningsschema
+              </button>
+              <button onclick="setState({ activeTab: 'exercises' })" class="flex-1 py-4 font-semibold transition flex items-center justify-center gap-2 ${state.activeTab === 'exercises' ? 'bg-slate-800 text-orange-500 border-b-2 border-orange-500' : 'text-slate-300 hover:bg-slate-750'}">
+                <div class="w-5 h-5">${icon('book')}</div>
+                Övningsbok
+              </button>
+            </div>
+
+            <div class="p-6">
+              ${state.activeTab === 'schema' ? renderSchema() : renderExercises()}
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderSchema() {
+      if (!state.selectedProgram) {
+        return `
+          <div>
+            <div class="flex justify-between items-center mb-6">
+              <h2 class="text-2xl font-bold text-white">Mina Program</h2>
+              <button onclick="setState({ showProgramModal: true })" class="bg-orange-500 text-white px-4 py-2 rounded-lg hover:bg-orange-600 transition flex items-center gap-2">
+                <div class="w-5 h-5">${icon('plus')}</div>
+                Nytt Program
+              </button>
+            </div>
+
+            ${state.programs.length === 0 ? `
+              <div class="text-center py-12 text-slate-400">
+                <div class="w-16 h-16 mx-auto mb-4 opacity-50">${icon('dumbbell')}</div>
+                <p>Inga träningsprogram ännu. Skapa ditt första!</p>
+              </div>
+            ` : `
+              <div class="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+                ${state.programs.map(program => `
+                  <div class="bg-slate-700 p-6 rounded-xl border border-slate-600 hover:border-orange-500 transition">
+                    <h3 class="text-xl font-bold text-white mb-2">${program.name}</h3>
+                    <p class="text-slate-400 mb-4">${program.days.length} dagar</p>
+                    <div class="flex gap-2">
+                      <button onclick="setState({ selectedProgram: ${JSON.stringify(program).replace(/"/g, '&quot;')} })" class="flex-1 bg-orange-500 text-white py-2 rounded-lg hover:bg-orange-600 transition">
+                        Öppna
+                      </button>
+                      <button onclick="deleteProgram(${program.id})" class="bg-red-600 text-white p-2 rounded-lg hover:bg-red-700 transition">
+                        <div class="w-5 h-5">${icon('trash')}</div>
+                      </button>
+                    </div>
+                  </div>
+                `).join('')}
+              </div>
+            `}
+
+            ${state.showProgramModal ? `
+              <div class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50">
+                <div class="bg-slate-800 p-6 rounded-xl max-w-md w-full border border-slate-700">
+                  <h3 class="text-xl font-bold text-white mb-4">Skapa Nytt Program</h3>
+                  <input type="text" placeholder="Programnamn" value="${state.programName}" oninput="setState({ programName: this.value })" class="w-full p-3 mb-4 bg-slate-700 border border-slate-600 rounded-lg text-white">
+                  <input type="number" placeholder="Antal dagar (1-90)" value="${state.programDays}" oninput="setState({ programDays: Math.min(90, Math.max(1, parseInt(this.value) || 1)) })" class="w-full p-3 mb-4 bg-slate-700 border border-slate-600 rounded-lg text-white">
+                  <div class="flex gap-2">
+                    <button onclick="createProgram()" class="flex-1 bg-orange-500 text-white py-2 rounded-lg hover:bg-orange-600 transition">Skapa</button>
+                    <button onclick="setState({ showProgramModal: false })" class="flex-1 bg-slate-700 text-white py-2 rounded-lg hover:bg-slate-600 transition">Avbryt</button>
+                  </div>
+                </div>
+              </div>
+            ` : ''}
+          </div>
+        `;
+      }
+
+      return `
+        <div>
+          <div class="flex items-center justify-between mb-6">
+            <button onclick="setState({ selectedProgram: null })" class="text-orange-500 hover:text-orange-400 transition">← Tillbaka</button>
+            <h2 class="text-2xl font-bold text-white">${state.selectedProgram.name}</h2>
+            <div class="w-20"></div>
+          </div>
+
+          <div class="grid gap-4">
+            ${state.selectedProgram.days.map(day => `
+              <div class="bg-slate-700 p-6 rounded-xl border border-slate-600">
+                <div class="flex items-center justify-between mb-4">
+                  ${state.editingDay === day.id ? `
+                    <input type="text" value="${day.name}" oninput="updateDay(${day.id}, { name: this.value })" onblur="setState({ editingDay: null })" class="bg-slate-600 text-white px-3 py-1 rounded" autofocus>
+                  ` : `
+                    <h3 class="text-xl font-bold text-white">${day.name}</h3>
+                  `}
+                  <div class="flex gap-2">
+                    <button onclick="setState({ editingDay: ${day.id} })" class="text-slate-400 hover:text-white">
+                      <div class="w-4 h-4">${icon('edit')}</div>
+                    </button>
+                    <label class="flex items-center gap-2 text-slate-300">
+                      <input type="checkbox" ${day.isRestDay ? 'checked' : ''} onchange="updateDay(${day.id}, { isRestDay: this.checked })" class="w-4 h-4">
+                      Vilodag
+                    </label>
+                  </div>
+                </div>
+
+                ${!day.isRestDay ? `
+                  ${day.exercises.map(exercise => `
+                    <div class="bg-slate-600 p-4 rounded-lg mb-2">
+                      <div class="flex items-center justify-between mb-2">
+                        <span class="text-white font-semibold">${exercise.name}</span>
+                        <button onclick="deleteExercise(${day.id}, ${exercise.id})" class="text-red-400 hover:text-red-300">
+                          <div class="w-4 h-4">${icon('trash')}</div>
+                        </button>
+                      </div>
+                      <div class="grid grid-cols-3 gap-2">
+                        <div>
+                          <label class="text-xs text-slate-400">Sets</label>
+                          <input type="number" value="${exercise.sets}" oninput="updateExercise(${day.id}, ${exercise.id}, 'sets', parseInt(this.value))" class="w-full bg-slate-700 text-white p-2 rounded">
+                        </div>
+                        <div>
+                          <label class="text-xs text-slate-400">Reps</label>
+                          <input type="number" value="${exercise.reps}" oninput="updateExercise(${day.id}, ${exercise.id}, 'reps', parseInt(this.value))" class="w-full bg-slate-700 text-white p-2 rounded">
+                        </div>
+                        <div>
+                          <label class="text-xs text-slate-400">Vikt (kg)</label>
+                          <input type="number" value="${exercise.weight}" oninput="updateExercise(${day.id}, ${exercise.id}, 'weight', parseFloat(this.value))" class="w-full bg-slate-700 text-white p-2 rounded">
+                        </div>
+                      </div>
+                    </div>
+                  `).join('')}
+
+                  <button onclick="setState({ editingDay: ${day.id}, activeTab: 'exercises' })" class="w-full mt-2 bg-orange-500 text-white py-2 rounded-lg hover:bg-orange-600 transition flex items-center justify-center gap-2">
+                    <div class="w-4 h-4">${icon('plus')}</div>
+                    Lägg till övning
+                  </button>
+                ` : ''}
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      `;
+    }
+
+    function renderExercises() {
+      return `
+        <div>
+          <h2 class="text-2xl font-bold text-white mb-6">Övningsbok</h2>
+
+          <div class="mb-6">
+            <div class="relative mb-4">
+              <div class="absolute left-3 top-3 w-5 h-5 text-slate-400">${icon('search')}</div>
+              <input type="text" placeholder="Sök övningar..." value="${state.searchQuery}" oninput="setState({ searchQuery: this.value })" class="w-full pl-10 pr-4 py-3 bg-slate-700 border border-slate-600 rounded-lg text-white placeholder-slate-400">
+            </div>
+
+            <div class="flex gap-2 flex-wrap">
+              <button onclick="setState({ selectedMuscleGroup: 'all' })" class="px-4 py-2 rounded-lg font-semibold transition ${state.selectedMuscleGroup === 'all' ? 'bg-orange-500 text-white' : 'bg-slate-700 text-slate-300 hover:bg-slate-600'}">Alla</button>
+              ${Object.keys(EXERCISES_DB).map(group => `
+                <button onclick="setState({ selectedMuscleGroup: '${group}' })" class="px-4 py-2 rounded-lg font-semibold transition ${state.selectedMuscleGroup === group ? 'bg-orange-500 text-white' : 'bg-slate-700 text-slate-300 hover:bg-slate-600'}">
+                  ${group === 'chest' ? '🫁 Bröst' : ''}
+                  ${group === 'back' ? '🔙 Rygg' : ''}
+                  ${group === 'legs' ? '🦵 Ben' : ''}
+                  ${group === 'shoulders' ? '💪 Axlar' : ''}
+                  ${group === 'arms' ? '💪 Armar' : ''}
+                  ${group === 'core' ? '🎯 Mage' : ''}
+                </button>
+              `).join('')}
+            </div>
+          </div>
+
+          <div class="grid gap-4 md:grid-cols-2">
+            ${filteredExercises().map((exercise, idx) => `
+              <div class="bg-slate-700 p-4 rounded-xl border border-slate-600">
+                <h3 class="text-lg font-bold text-white mb-2">${exercise.name}</h3>
+                <p class="text-slate-400 text-sm mb-3">${exercise.desc}</p>
+                ${state.editingDay && state.selectedProgram ? `
+                  <button onclick="addExerciseToDay(${state.editingDay}, ${JSON.stringify(exercise).replace(/"/g, '&quot;')}); setState({ activeTab: 'schema' })" class="w-full bg-orange-500 text-white py-2 rounded-lg hover:bg-orange-600 transition">
+                    Lägg till i dag
+                  </button>
+                ` : ''}
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      `;
+    }
+
+    render();
+  </script>
+</body>
+</html>
