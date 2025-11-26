@@ -1,0 +1,596 @@
+import React, { useState, useEffect } from 'react';
+import { Search, Plus, Trash2, Edit2, Check, X, User, LogOut, Dumbbell, Calendar, Book } from 'lucide-react';
+
+const EXERCISES_DB = {
+  chest: [
+    { name: 'Bänkpress', desc: 'Ligg på en bänk och pressa vikter uppåt från bröstet' },
+    { name: 'Incline Bänkpress', desc: 'Bänkpress på lutande bänk för övre bröstet' },
+    { name: 'Dips', desc: 'Armhävningar mellan parallella stänger' },
+    { name: 'Flyes', desc: 'Liggande bröststräckning med hantlar' },
+    { name: 'Push-ups', desc: 'Armhävningar på golvet' }
+  ],
+  back: [
+    { name: 'Deadlift', desc: 'Lyft vikter från golvet till stående position' },
+    { name: 'Pull-ups', desc: 'Häng i en stång och dra upp kroppen' },
+    { name: 'Barbell Rows', desc: 'Böjd över rodd med skivstång' },
+    { name: 'Lat Pulldown', desc: 'Dra ner vikter från över huvudet' },
+    { name: 'T-Bar Row', desc: 'Rodd med T-bar maskin' }
+  ],
+  legs: [
+    { name: 'Squat', desc: 'Knäböj med vikter på axlarna' },
+    { name: 'Leg Press', desc: 'Pressa vikter med benen i maskin' },
+    { name: 'Lunges', desc: 'Utfallssteg framåt' },
+    { name: 'Leg Curl', desc: 'Böj benen i maskin för bakre lår' },
+    { name: 'Calf Raises', desc: 'Tåhävningar för vader' }
+  ],
+  shoulders: [
+    { name: 'Military Press', desc: 'Axelpress stående eller sittande' },
+    { name: 'Lateral Raises', desc: 'Lyft hantlar ut åt sidorna' },
+    { name: 'Front Raises', desc: 'Lyft hantlar framför kroppen' },
+    { name: 'Face Pulls', desc: 'Dra rep mot ansiktet' },
+    { name: 'Shrugs', desc: 'Axelryckning för trapezius' }
+  ],
+  arms: [
+    { name: 'Bicep Curls', desc: 'Böj armarna med hantlar' },
+    { name: 'Hammer Curls', desc: 'Biceps curl med neutral grepp' },
+    { name: 'Tricep Extensions', desc: 'Sträck armarna över huvudet' },
+    { name: 'Tricep Pushdowns', desc: 'Pressa ner rep eller stång' },
+    { name: 'Close-Grip Bench', desc: 'Bänkpress med smalt grepp' }
+  ],
+  core: [
+    { name: 'Plankan', desc: 'Håll kroppen rak på underarmarna' },
+    { name: 'Crunches', desc: 'Magövning liggande' },
+    { name: 'Russian Twists', desc: 'Rotera överkroppen med vikt' },
+    { name: 'Leg Raises', desc: 'Lyft benen liggande' },
+    { name: 'Ab Wheel', desc: 'Rulla ut med träningshjul' }
+  ]
+};
+
+export default function GymApp() {
+  const [currentUser, setCurrentUser] = useState(null);
+  const [authMode, setAuthMode] = useState('login');
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
+  const [activeTab, setActiveTab] = useState('schema');
+  const [programs, setPrograms] = useState([]);
+  const [selectedProgram, setSelectedProgram] = useState(null);
+  const [showProgramModal, setShowProgramModal] = useState(false);
+  const [programName, setProgramName] = useState('');
+  const [programDays, setProgramDays] = useState(7);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedMuscleGroup, setSelectedMuscleGroup] = useState('all');
+  const [editingDay, setEditingDay] = useState(null);
+  const [selectedExercises, setSelectedExercises] = useState([]);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    loadUserData();
+  }, [currentUser]);
+
+  const loadUserData = async () => {
+    if (!currentUser) return;
+    try {
+      const result = await window.storage.get(`user_${currentUser}_programs`);
+      if (result) {
+        setPrograms(JSON.parse(result.value));
+      }
+    } catch (err) {
+      console.log('No saved programs found');
+    }
+  };
+
+  const saveUserData = async (data) => {
+    if (!currentUser) return;
+    try {
+      await window.storage.set(`user_${currentUser}_programs`, JSON.stringify(data));
+    } catch (err) {
+      setError('Kunde inte spara data');
+    }
+  };
+
+  const handleAuth = async () => {
+    if (!username || !password) {
+      setError('Fyll i användarnamn och lösenord');
+      return;
+    }
+
+    try {
+      if (authMode === 'login') {
+        const result = await window.storage.get(`user_${username}`);
+        if (result && JSON.parse(result.value).password === password) {
+          setCurrentUser(username);
+          setError('');
+        } else {
+          setError('Fel användarnamn eller lösenord');
+        }
+      } else {
+        try {
+          await window.storage.get(`user_${username}`);
+          setError('Användarnamnet är redan taget');
+        } catch {
+          await window.storage.set(`user_${username}`, JSON.stringify({ password }));
+          setCurrentUser(username);
+          setError('');
+        }
+      }
+    } catch (err) {
+      setError('Ett fel uppstod');
+    }
+  };
+
+  const handleLogout = () => {
+    setCurrentUser(null);
+    setUsername('');
+    setPassword('');
+    setPrograms([]);
+    setSelectedProgram(null);
+  };
+
+  const createProgram = () => {
+    if (!programName || programDays < 1 || programDays > 90) {
+      setError('Ogiltigt programnamn eller antal dagar (1-90)');
+      return;
+    }
+
+    const newProgram = {
+      id: Date.now(),
+      name: programName,
+      days: Array.from({ length: programDays }, (_, i) => ({
+        id: i + 1,
+        name: `Dag ${i + 1}`,
+        exercises: [],
+        isRestDay: false
+      }))
+    };
+
+    const updatedPrograms = [...programs, newProgram];
+    setPrograms(updatedPrograms);
+    saveUserData(updatedPrograms);
+    setShowProgramModal(false);
+    setProgramName('');
+    setProgramDays(7);
+  };
+
+  const deleteProgram = (programId) => {
+    const updatedPrograms = programs.filter(p => p.id !== programId);
+    setPrograms(updatedPrograms);
+    saveUserData(updatedPrograms);
+    if (selectedProgram?.id === programId) setSelectedProgram(null);
+  };
+
+  const updateDay = (dayId, updates) => {
+    const updatedPrograms = programs.map(p => {
+      if (p.id === selectedProgram.id) {
+        return {
+          ...p,
+          days: p.days.map(d => d.id === dayId ? { ...d, ...updates } : d)
+        };
+      }
+      return p;
+    });
+    setPrograms(updatedPrograms);
+    saveUserData(updatedPrograms);
+    setSelectedProgram(updatedPrograms.find(p => p.id === selectedProgram.id));
+  };
+
+  const addExerciseToDay = (dayId, exercise) => {
+    const day = selectedProgram.days.find(d => d.id === dayId);
+    const newExercise = {
+      id: Date.now(),
+      name: exercise.name,
+      sets: 3,
+      reps: 10,
+      weight: 0
+    };
+    updateDay(dayId, { exercises: [...day.exercises, newExercise] });
+  };
+
+  const updateExercise = (dayId, exerciseId, field, value) => {
+    const day = selectedProgram.days.find(d => d.id === dayId);
+    const updatedExercises = day.exercises.map(e =>
+      e.id === exerciseId ? { ...e, [field]: value } : e
+    );
+    updateDay(dayId, { exercises: updatedExercises });
+  };
+
+  const deleteExercise = (dayId, exerciseId) => {
+    const day = selectedProgram.days.find(d => d.id === dayId);
+    updateDay(dayId, { exercises: day.exercises.filter(e => e.id !== exerciseId) });
+  };
+
+  const filteredExercises = () => {
+    let exercises = selectedMuscleGroup === 'all'
+      ? Object.values(EXERCISES_DB).flat()
+      : EXERCISES_DB[selectedMuscleGroup] || [];
+
+    if (searchQuery) {
+      exercises = exercises.filter(e =>
+        e.name.toLowerCase().includes(searchQuery.toLowerCase())
+      );
+    }
+    return exercises;
+  };
+
+  if (!currentUser) {
+    return (
+      <div className="min-h-screen bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 flex items-center justify-center p-4">
+        <div className="bg-slate-800 p-8 rounded-2xl shadow-2xl w-full max-w-md border border-slate-700">
+          <div className="flex items-center justify-center mb-8">
+            <Dumbbell className="w-12 h-12 text-orange-500" />
+          </div>
+          <h1 className="text-3xl font-bold text-center mb-8 text-white">Gym Tracker</h1>
+          
+          <div className="flex gap-2 mb-6">
+            <button
+              onClick={() => setAuthMode('login')}
+              className={`flex-1 py-2 rounded-lg font-semibold transition ${
+                authMode === 'login'
+                  ? 'bg-orange-500 text-white'
+                  : 'bg-slate-700 text-slate-300'
+              }`}
+            >
+              Logga in
+            </button>
+            <button
+              onClick={() => setAuthMode('register')}
+              className={`flex-1 py-2 rounded-lg font-semibold transition ${
+                authMode === 'register'
+                  ? 'bg-orange-500 text-white'
+                  : 'bg-slate-700 text-slate-300'
+              }`}
+            >
+              Registrera
+            </button>
+          </div>
+
+          <input
+            type="text"
+            placeholder="Användarnamn"
+            value={username}
+            onChange={(e) => setUsername(e.target.value)}
+            className="w-full p-3 mb-4 bg-slate-700 border border-slate-600 rounded-lg text-white placeholder-slate-400"
+          />
+          <input
+            type="password"
+            placeholder="Lösenord"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            onKeyPress={(e) => e.key === 'Enter' && handleAuth()}
+            className="w-full p-3 mb-4 bg-slate-700 border border-slate-600 rounded-lg text-white placeholder-slate-400"
+          />
+
+          {error && <p className="text-red-400 text-sm mb-4">{error}</p>}
+
+          <button
+            onClick={handleAuth}
+            className="w-full bg-orange-500 text-white py-3 rounded-lg font-semibold hover:bg-orange-600 transition"
+          >
+            {authMode === 'login' ? 'Logga in' : 'Skapa konto'}
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900">
+      <div className="max-w-7xl mx-auto p-4">
+        <div className="bg-slate-800 rounded-2xl shadow-2xl border border-slate-700 overflow-hidden">
+          {/* Header */}
+          <div className="bg-gradient-to-r from-orange-600 to-red-600 p-6">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-3">
+                <Dumbbell className="w-8 h-8 text-white" />
+                <h1 className="text-2xl font-bold text-white">Gym Tracker</h1>
+              </div>
+              <div className="flex items-center gap-4">
+                <span className="text-white font-semibold">{currentUser}</span>
+                <button
+                  onClick={handleLogout}
+                  className="bg-slate-800 text-white px-4 py-2 rounded-lg hover:bg-slate-700 transition flex items-center gap-2"
+                >
+                  <LogOut className="w-4 h-4" />
+                  Logga ut
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Tabs */}
+          <div className="flex bg-slate-700 border-b border-slate-600">
+            <button
+              onClick={() => setActiveTab('schema')}
+              className={`flex-1 py-4 font-semibold transition flex items-center justify-center gap-2 ${
+                activeTab === 'schema'
+                  ? 'bg-slate-800 text-orange-500 border-b-2 border-orange-500'
+                  : 'text-slate-300 hover:bg-slate-750'
+              }`}
+            >
+              <Calendar className="w-5 h-5" />
+              Träningsschema
+            </button>
+            <button
+              onClick={() => setActiveTab('exercises')}
+              className={`flex-1 py-4 font-semibold transition flex items-center justify-center gap-2 ${
+                activeTab === 'exercises'
+                  ? 'bg-slate-800 text-orange-500 border-b-2 border-orange-500'
+                  : 'text-slate-300 hover:bg-slate-750'
+              }`}
+            >
+              <Book className="w-5 h-5" />
+              Övningsbok
+            </button>
+          </div>
+
+          {/* Content */}
+          <div className="p-6">
+            {activeTab === 'schema' && (
+              <div>
+                {!selectedProgram ? (
+                  <div>
+                    <div className="flex justify-between items-center mb-6">
+                      <h2 className="text-2xl font-bold text-white">Mina Program</h2>
+                      <button
+                        onClick={() => setShowProgramModal(true)}
+                        className="bg-orange-500 text-white px-4 py-2 rounded-lg hover:bg-orange-600 transition flex items-center gap-2"
+                      >
+                        <Plus className="w-5 h-5" />
+                        Nytt Program
+                      </button>
+                    </div>
+
+                    {programs.length === 0 ? (
+                      <div className="text-center py-12 text-slate-400">
+                        <Dumbbell className="w-16 h-16 mx-auto mb-4 opacity-50" />
+                        <p>Inga träningsprogram ännu. Skapa ditt första!</p>
+                      </div>
+                    ) : (
+                      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+                        {programs.map(program => (
+                          <div key={program.id} className="bg-slate-700 p-6 rounded-xl border border-slate-600 hover:border-orange-500 transition">
+                            <h3 className="text-xl font-bold text-white mb-2">{program.name}</h3>
+                            <p className="text-slate-400 mb-4">{program.days.length} dagar</p>
+                            <div className="flex gap-2">
+                              <button
+                                onClick={() => setSelectedProgram(program)}
+                                className="flex-1 bg-orange-500 text-white py-2 rounded-lg hover:bg-orange-600 transition"
+                              >
+                                Öppna
+                              </button>
+                              <button
+                                onClick={() => deleteProgram(program.id)}
+                                className="bg-red-600 text-white p-2 rounded-lg hover:bg-red-700 transition"
+                              >
+                                <Trash2 className="w-5 h-5" />
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {showProgramModal && (
+                      <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50">
+                        <div className="bg-slate-800 p-6 rounded-xl max-w-md w-full border border-slate-700">
+                          <h3 className="text-xl font-bold text-white mb-4">Skapa Nytt Program</h3>
+                          <input
+                            type="text"
+                            placeholder="Programnamn"
+                            value={programName}
+                            onChange={(e) => setProgramName(e.target.value)}
+                            className="w-full p-3 mb-4 bg-slate-700 border border-slate-600 rounded-lg text-white"
+                          />
+                          <input
+                            type="number"
+                            placeholder="Antal dagar (1-90)"
+                            value={programDays}
+                            onChange={(e) => setProgramDays(Math.min(90, Math.max(1, parseInt(e.target.value) || 1)))}
+                            className="w-full p-3 mb-4 bg-slate-700 border border-slate-600 rounded-lg text-white"
+                          />
+                          <div className="flex gap-2">
+                            <button
+                              onClick={createProgram}
+                              className="flex-1 bg-orange-500 text-white py-2 rounded-lg hover:bg-orange-600 transition"
+                            >
+                              Skapa
+                            </button>
+                            <button
+                              onClick={() => setShowProgramModal(false)}
+                              className="flex-1 bg-slate-700 text-white py-2 rounded-lg hover:bg-slate-600 transition"
+                            >
+                              Avbryt
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <div>
+                    <div className="flex items-center justify-between mb-6">
+                      <button
+                        onClick={() => setSelectedProgram(null)}
+                        className="text-orange-500 hover:text-orange-400 transition"
+                      >
+                        ← Tillbaka
+                      </button>
+                      <h2 className="text-2xl font-bold text-white">{selectedProgram.name}</h2>
+                      <div className="w-20"></div>
+                    </div>
+
+                    <div className="grid gap-4">
+                      {selectedProgram.days.map(day => (
+                        <div key={day.id} className="bg-slate-700 p-6 rounded-xl border border-slate-600">
+                          <div className="flex items-center justify-between mb-4">
+                            {editingDay === day.id ? (
+                              <input
+                                type="text"
+                                value={day.name}
+                                onChange={(e) => updateDay(day.id, { name: e.target.value })}
+                                onBlur={() => setEditingDay(null)}
+                                className="bg-slate-600 text-white px-3 py-1 rounded"
+                                autoFocus
+                              />
+                            ) : (
+                              <h3 className="text-xl font-bold text-white">{day.name}</h3>
+                            )}
+                            <div className="flex gap-2">
+                              <button
+                                onClick={() => setEditingDay(day.id)}
+                                className="text-slate-400 hover:text-white"
+                              >
+                                <Edit2 className="w-4 h-4" />
+                              </button>
+                              <label className="flex items-center gap-2 text-slate-300">
+                                <input
+                                  type="checkbox"
+                                  checked={day.isRestDay}
+                                  onChange={(e) => updateDay(day.id, { isRestDay: e.target.checked })}
+                                  className="w-4 h-4"
+                                />
+                                Vilodag
+                              </label>
+                            </div>
+                          </div>
+
+                          {!day.isRestDay && (
+                            <>
+                              {day.exercises.map(exercise => (
+                                <div key={exercise.id} className="bg-slate-600 p-4 rounded-lg mb-2">
+                                  <div className="flex items-center justify-between mb-2">
+                                    <span className="text-white font-semibold">{exercise.name}</span>
+                                    <button
+                                      onClick={() => deleteExercise(day.id, exercise.id)}
+                                      className="text-red-400 hover:text-red-300"
+                                    >
+                                      <Trash2 className="w-4 h-4" />
+                                    </button>
+                                  </div>
+                                  <div className="grid grid-cols-3 gap-2">
+                                    <div>
+                                      <label className="text-xs text-slate-400">Sets</label>
+                                      <input
+                                        type="number"
+                                        value={exercise.sets}
+                                        onChange={(e) => updateExercise(day.id, exercise.id, 'sets', parseInt(e.target.value))}
+                                        className="w-full bg-slate-700 text-white p-2 rounded"
+                                      />
+                                    </div>
+                                    <div>
+                                      <label className="text-xs text-slate-400">Reps</label>
+                                      <input
+                                        type="number"
+                                        value={exercise.reps}
+                                        onChange={(e) => updateExercise(day.id, exercise.id, 'reps', parseInt(e.target.value))}
+                                        className="w-full bg-slate-700 text-white p-2 rounded"
+                                      />
+                                    </div>
+                                    <div>
+                                      <label className="text-xs text-slate-400">Vikt (kg)</label>
+                                      <input
+                                        type="number"
+                                        value={exercise.weight}
+                                        onChange={(e) => updateExercise(day.id, exercise.id, 'weight', parseFloat(e.target.value))}
+                                        className="w-full bg-slate-700 text-white p-2 rounded"
+                                      />
+                                    </div>
+                                  </div>
+                                </div>
+                              ))}
+
+                              <button
+                                onClick={() => {
+                                  setSelectedExercises([]);
+                                  setEditingDay(day.id);
+                                  setActiveTab('exercises');
+                                }}
+                                className="w-full mt-2 bg-orange-500 text-white py-2 rounded-lg hover:bg-orange-600 transition flex items-center justify-center gap-2"
+                              >
+                                <Plus className="w-4 h-4" />
+                                Lägg till övning
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {activeTab === 'exercises' && (
+              <div>
+                <h2 className="text-2xl font-bold text-white mb-6">Övningsbok</h2>
+
+                <div className="mb-6">
+                  <div className="relative mb-4">
+                    <Search className="absolute left-3 top-3 w-5 h-5 text-slate-400" />
+                    <input
+                      type="text"
+                      placeholder="Sök övningar..."
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      className="w-full pl-10 pr-4 py-3 bg-slate-700 border border-slate-600 rounded-lg text-white placeholder-slate-400"
+                    />
+                  </div>
+
+                  <div className="flex gap-2 flex-wrap">
+                    <button
+                      onClick={() => setSelectedMuscleGroup('all')}
+                      className={`px-4 py-2 rounded-lg font-semibold transition ${
+                        selectedMuscleGroup === 'all'
+                          ? 'bg-orange-500 text-white'
+                          : 'bg-slate-700 text-slate-300 hover:bg-slate-600'
+                      }`}
+                    >
+                      Alla
+                    </button>
+                    {Object.keys(EXERCISES_DB).map(group => (
+                      <button
+                        key={group}
+                        onClick={() => setSelectedMuscleGroup(group)}
+                        className={`px-4 py-2 rounded-lg font-semibold transition capitalize ${
+                          selectedMuscleGroup === group
+                            ? 'bg-orange-500 text-white'
+                            : 'bg-slate-700 text-slate-300 hover:bg-slate-600'
+                        }`}
+                      >
+                        {group === 'chest' && '🫁 Bröst'}
+                        {group === 'back' && '🔙 Rygg'}
+                        {group === 'legs' && '🦵 Ben'}
+                        {group === 'shoulders' && '💪 Axlar'}
+                        {group === 'arms' && '💪 Armar'}
+                        {group === 'core' && '🎯 Mage'}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="grid gap-4 md:grid-cols-2">
+                  {filteredExercises().map((exercise, idx) => (
+                    <div key={idx} className="bg-slate-700 p-4 rounded-xl border border-slate-600">
+                      <h3 className="text-lg font-bold text-white mb-2">{exercise.name}</h3>
+                      <p className="text-slate-400 text-sm mb-3">{exercise.desc}</p>
+                      {editingDay && selectedProgram && (
+                        <button
+                          onClick={() => {
+                            addExerciseToDay(editingDay, exercise);
+                            setActiveTab('schema');
+                          }}
+                          className="w-full bg-orange-500 text-white py-2 rounded-lg hover:bg-orange-600 transition"
+                        >
+                          Lägg till i dag
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
